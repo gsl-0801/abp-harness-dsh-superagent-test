@@ -29,3 +29,19 @@ pnpm test            # 运行测试
 
 - 两条命令均以退出码 `0` 结束表示通过，非 `0` 表示存在类型错误或失败的测试。
 - 命令来自 `package.json` 的 `scripts`；若脚本名不同，请以仓库实际配置为准。
+
+### Windows 下使用 PowerShell 执行
+
+Windows 用户请在 PowerShell 中执行上述命令，命令内容与其他终端一致，无需改动：
+
+```powershell
+node --version
+pnpm --version
+pnpm install
+pnpm run typecheck
+pnpm test
+```
+
+- 打开 PowerShell 后先 `cd` 到仓库根目录再执行；若 `node`、`pnpm` 提示无法识别，请确认安装目录已加入 `PATH`，重新打开 PowerShell 后重试。
+- 若提示 `因为在此系统上禁止运行脚本`，说明本机 PowerShell 执行策略禁止运行脚本，可在当前窗口执行 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` 临时放开（仅对本次会话生效），再重试命令。
+- 若 PowerShell 仍无法运行 `pnpm`，可改用系统自带的 `cmd` 执行同样命令。

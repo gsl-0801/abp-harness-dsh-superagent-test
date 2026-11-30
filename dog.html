@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#e8f1ff">
+<title>Dog · H5</title>
+<style>
+  :root {
+    --ink: #22314a;
+    --ink-dim: #6b7c96;
+    --accent: #ff8b3d;
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body { margin: 0; min-height: 100%; }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 24px 16px calc(24px + var(--safe-bottom));
+    color: var(--ink);
+    font-family: "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(120% 70% at 50% -10%, #ffffff 0%, rgba(255, 255, 255, 0) 60%),
+      linear-gradient(160deg, #dbeafe 0%, #eef2ff 45%, #fdf2e9 100%);
+  }
+
+  .card {
+    width: 100%;
+    max-width: 420px;
+    padding: 18px 18px 12px;
+    border-radius: 28px;
+    background: #fff;
+    box-shadow: 0 18px 40px -18px rgba(34, 49, 74, .35), 0 2px 6px rgba(34, 49, 74, .06);
+  }
+
+  h1 { margin: 0 0 2px; font-size: 22px; letter-spacing: .5px; }
+
+  .sub { margin: 0 0 8px; font-size: 13px; color: var(--ink-dim); }
+
+  .canvas-wrap {
+    position: relative;
+    width: 100%;
+    border-radius: 20px;
+    overflow: hidden;
+    background: linear-gradient(180deg, #fffdf8 0%, #fff4e3 100%);
+  }
+
+  canvas { display: block; width: 100%; height: auto; }
+
+  .actions { display: flex; gap: 10px; margin-top: 12px; }
+
+  button {
+    flex: 1;
+    min-height: 44px;
+    border: 0;
+    border-radius: 14px;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform .12s ease;
+  }
+
+  button:active { transform: scale(.97); }
+
+  .primary {
+    color: #fff;
+    background: linear-gradient(135deg, #ffa860 0%, var(--accent) 100%);
+    box-shadow: 0 10px 20px -10px rgba(255, 139, 61, .9);
+  }
+
+  .ghost { color: var(--ink); background: #eef2f8; }
+
+  .hint { margin: 0; font-size: 12px; color: var(--ink-dim); text-align: center; }
+
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>🐶 Dog</h1>
+    <p class="sub">一笔一笔画出小狗</p>
+
+    <div class="canvas-wrap">
+      <canvas id="dog" width="800" height="800" aria-label="手绘风格的小狗"></canvas>
+    </div>
+
+    <div class="actions">
+      <button id="replay" class="primary" type="button">重新绘制</button>
+      <button id="download" class="ghost" type="button">保存图片</button>
+    </div>
+  </main>
+  <p class="hint">纯前端绘制，无外部依赖</p>
+
+<script>
+(function () {
+  'use strict';
+
+  var canvas = document.getElementById('dog');
+  var ctx = canvas.getContext('2d');
+  var W = canvas.width;
+  var H = canvas.height;
+  var DURATION = 3600;
+  var INK = '#3b2d27';
+
+  var ops = [];
+  var fills = [];
+  var totalLength = 0;
+  var startTime = 0;
+  var rafId = 0;
+
+  function cubicPoints(pts, x0, y0, x1, y1, x2, y2, x3, y3, steps) {
+    var n = Math.max(6, steps | 0);
+    for (var s = 1; s <= n; s++) {
+      var t = s / n, mt = 1 - t;
+      var a = mt * mt * mt, b = 3 * mt * mt * t, c = 3 * mt * t * t, d = t * t * t;
+      pts.push([a * x0 + b * x1 + c * x2 + d * x3, a * y0 + b * y1 + c * y2 + d * y3]);
+    }
+    return pts;
+  }
+
+  function ellipsePoints(cx, cy, rx, ry) {
+    var k = 0.5522847498;
+    var anchors = [
+      [cx + rx, cy],
+      [cx, cy + ry],
+      [cx - rx, cy],
+      [cx, cy - ry]
+    ];
+    var ctrl = [
+      [[cx + rx, cy + ry * k], [cx + rx * k, cy + ry]],
+      [[cx - rx * k, cy + ry], [cx - rx, cy + ry * k]],
+      [[cx - rx, cy - ry * k], [cx - rx * k, cy - ry]],
+      [[cx + rx * k, cy - ry], [cx + rx, cy - ry * k]]
+    ];
+    var pts = [anchors[0].slice()];
+    for (var i = 0; i < 4; i++) {
+      var p0 = anchors[i];
+      var p3 = anchors[(i + 1) % 4];
+      cubicPoints(pts, p0[0], p0[1], ctrl[i][0][0], ctrl[i][0][1], ctrl[i][1][0], ctrl[i][1][1], p3[0], p3[1], 16);
+    }
+    return pts;
+  }
+
+  function addStroke(points, width) {
+    if (points.length < 2) return;
+    var len = 0;
+    for (var i = 1; i < points.length; i++) {
+      var dx = points[i][0] - points[i - 1][0];
+      var dy = points[i][1] - points[i - 1][1];
+      len += Math.sqrt(dx * dx + dy * dy);
+    }
+    ops.push({ points: points, width: width, len: len });
+    totalLength += len;
+  }
+
+  function addEllipse(cx, cy, rx, ry, width) {
+    addStroke(ellipsePoints(cx, cy, rx, ry), width);
+  }
+
+  function addCurve(x0, y0, x1, y1, x2, y2, x3, y3, width, steps) {
+    addStroke(cubicPoints([[x0, y0]], x0, y0, x1, y1, x2, y2, x3, y3, steps || 26), width);
+  }
+
+  function scene() {
+    ops = [];
+    fills = [];
+    totalLength = 0;
+
+    /* 尾巴填充与轮廓 */
+    fills.push({ path: [[566, 508], [700, 372], [636, 470]], color: '#e3a45f' });
+    addCurve(560, 515, 655, 492, 700, 400, 648, 372, 8);
+
+    /* 身体 */
+    addEllipse(400, 545, 175, 115, 9);
+    fills.push({ ell: [400, 545, 175, 115], color: '#e3a45f' });
+
+    /* 后腿、前腿 */
+    addCurve(305, 610, 292, 660, 300, 672, 336, 672, 8);
+    addCurve(330, 640, 318, 660, 322, 672, 336, 672, 7);
+    addCurve(495, 610, 508, 660, 500, 672, 464, 672, 8);
+    addCurve(470, 640, 482, 660, 478, 672, 464, 672, 7);
+
+    /* 耳朵填充 */
+    fills.push({ path: [[296, 292], [222, 288], [232, 372], [268, 396]], color: '#8c5a2e' });
+    fills.push({ path: [[504, 292], [578, 288], [568, 372], [532, 396]], color: '#8c5a2e' });
+
+    /* 头 */
+    addEllipse(400, 330, 150, 135, 10);
+    fills.push({ ell: [400, 330, 150, 135], color: '#eeb272' });
+
+    /* 耳朵轮廓 */
+    addCurve(296, 292, 222, 288, 232, 372, 268, 396, 9);
+    addCurve(268, 396, 284, 392, 294, 370, 296, 292, 8);
+    addCurve(504, 292, 578, 288, 568, 372, 532, 396, 9);
+    addCurve(532, 396, 516, 392, 506, 370, 504, 292, 8);
+
+    /* 眉毛 */
+    addCurve(330, 268, 340, 262, 352, 262, 362, 266, 5, 14);
+    addCurve(438, 266, 448, 262, 460, 262, 470, 268, 5, 14);
+
+    /* 眼睛 */
+    addEllipse(346, 312, 18, 21, 6);
+    addEllipse(454, 312, 18, 21, 6);
+    fills.push({ ell: [346, 312, 18, 21], color: '#2a1f1a' });
+    fills.push({ ell: [454, 312, 18, 21], color: '#2a1f1a' });
+    fills.push({ ell: [351, 305, 5, 5], color: '#ffffff' });
+    fills.push({ ell: [459, 305, 5, 5], color: '#ffffff' });
+
+    /* 鼻子 */
+    addEllipse(400, 372, 30, 22, 6);
+    fills.push({ ell: [400, 372, 30, 22], color: '#2a1f1a' });
+    fills.push({ ell: [390, 364, 9, 5], color: 'rgba(255,255,255,.35)' });
+
+    /* 嘴巴 */
+    addCurve(400, 394, 400, 414, 386, 426, 372, 416, 6, 18);
+    addCurve(400, 394, 400, 414, 414, 426, 428, 416, 6, 18);
+
+    /* 舌头 */
+    addCurve(380, 428, 384, 462, 416, 462, 420, 428, 6, 20);
+    fills.push({ path: [[384, 430], [416, 430], [414, 456], [386, 456]], color: '#f17a8a' });
+
+    /* 项圈与吊牌 */
+    addCurve(296, 430, 360, 468, 440, 468, 504, 430, 10);
+    addEllipse(400, 478, 19, 21, 6);
+    fills.push({ ell: [400, 478, 19, 21], color: '#ffd34d' });
+  }
+
+  function fillShape(f) {
+    ctx.beginPath();
+    if (f.ell) {
+      ctx.ellipse(f.ell[0], f.ell[1], f.ell[2], f.ell[3], 0, 0, Math.PI * 2);
+    } else {
+      var p = f.path;
+      ctx.moveTo(p[0][0], p[0][1]);
+      for (var i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+      ctx.closePath();
+    }
+    ctx.fillStyle = f.color;
+    ctx.fill();
+  }
+
+  function drawFills(progress) {
+    if (progress <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, progress * 1.15);
+    for (var i = 0; i < fills.length; i++) fillShape(fills[i]);
+    ctx.restore();
+  }
+
+  function drawStrokes(drawLength) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+
+    var remaining = drawLength;
+    for (var i = 0; i < ops.length && remaining > 0; i++) {
+      var op = ops[i];
+      var pts = op.points;
+      ctx.lineWidth = op.width;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      var used = 0;
+      for (var j = 1; j < pts.length; j++) {
+        var dx = pts[j][0] - pts[j - 1][0];
+        var dy = pts[j][1] - pts[j - 1][1];
+        var seg = Math.sqrt(dx * dx + dy * dy);
+        if (used + seg <= remaining) {
+          ctx.lineTo(pts[j][0], pts[j][1]);
+          used += seg;
+        } else {
+          var t = seg > 0 ? (remaining - used) / seg : 0;
+          ctx.lineTo(pts[j - 1][0] + dx * t, pts[j - 1][1] + dy * t);
+          break;
+        }
+      }
+      ctx.stroke();
+      remaining -= used;
+    }
+    ctx.restore();
+  }
+
+  function render(progress) {
+    ctx.clearRect(0, 0, W, H);
+    drawFills(progress);
+    drawStrokes(totalLength * progress);
+  }
+
+  function easeInOut(t) {
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  }
+
+  function animate(now) {
+    if (!startTime) startTime = now;
+    var t = Math.min(1, (now - startTime) / DURATION);
+    render(easeInOut(t));
+    if (t < 1) {
+      rafId = requestAnimationFrame(animate);
+    } else {
+      rafId = 0;
+      render(1);
+    }
+  }
+
+  function replay() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+    startTime = 0;
+    render(0);
+    rafId = requestAnimationFrame(animate);
+  }
+
+  scene();
+
+  document.getElementById('replay').addEventListener('click', replay);
+
+  document.getElementById('download').addEventListener('click', function () {
+    try {
+      var link = document.createElement('a');
+      link.download = 'dog.png';
+      link.href = canvas.toDataURL('image/png');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (err) {
+      alert('当前浏览器不支持直接下载，可长按图片保存');
+    }
+  });
+
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    render(1);
+  } else {
+    replay();
+  }
+})();
+</script>
+</body>
+</html>

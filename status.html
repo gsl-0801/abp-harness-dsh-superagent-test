@@ -78,18 +78,6 @@
     font-size: 13px;
     color: var(--muted);
   }
-  button {
-    font: inherit;
-    font-size: 13px;
-    color: var(--text);
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 6px 12px;
-    cursor: pointer;
-  }
-  button:hover { background: #f0f1f3; }
-  button:disabled { opacity: .6; cursor: default; }
 </style>
 </head>
 <body>
@@ -125,7 +113,6 @@
 
   <footer>
     <span>最后更新：<time id="updated">—</time></span>
-    <button id="refresh" type="button">刷新</button>
   </footer>
 </main>
 
@@ -174,18 +161,6 @@
 
     document.getElementById("updated").textContent = formatTime(new Date());
   }
-
-  document.getElementById("refresh").addEventListener("click", function () {
-    var btn = this;
-    btn.disabled = true;
-    btn.textContent = "刷新中…";
-    // 静态页面：仅重新渲染。接入真实接口后在此处拉取数据再 render()。
-    setTimeout(function () {
-      render();
-      btn.disabled = false;
-      btn.textContent = "刷新";
-    }, 300);
-  });
 
   render();
 })();

@@ -155,14 +155,14 @@
 
   function addStroke(points, width) {
     if (points.length < 2) return;
-    var len = 0;
+    ops.push({ points: points, width: width });
     for (var i = 1; i < points.length; i++) {
-      var dx = points[i][0] - points[i - 1][0];
-      var dy = points[i][1] - points[i - 1][1];
-      len += Math.sqrt(dx * dx + dy * dy);
+      totalLength += dist(points[i - 1], points[i]);
     }
-    ops.push({ points: points, width: width, len: len });
-    totalLength += len;
+  }
+
+  function dist(a, b) {
+    return Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
   }
 
   function addEllipse(cx, cy, rx, ry, width) {
@@ -327,14 +327,21 @@
   document.getElementById('replay').addEventListener('click', replay);
 
   document.getElementById('download').addEventListener('click', function () {
+    var link = document.createElement('a');
     try {
-      var link = document.createElement('a');
+      // 动画还没播完时先画完整画面，保证导出的图是完整的
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      render(1);
       link.download = 'dog.png';
       link.href = canvas.toDataURL('image/png');
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
     } catch (err) {
+      // 某些内嵌浏览器禁止脚本下载，提示长按保存
       alert('当前浏览器不支持直接下载，可长按图片保存');
     }
   });

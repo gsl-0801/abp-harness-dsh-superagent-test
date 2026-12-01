@@ -84,12 +84,34 @@
     color: var(--muted);
   }
 
+  .board-wrap {
+    position: relative;
+  }
+
   .board {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 12px;
     aspect-ratio: 1 / 1;
   }
+
+  .banner {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    padding: 12px 20px;
+    border-radius: 999px;
+    background: rgba(31, 35, 41, .9);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+  }
+
+  .banner[hidden] { display: none; }
 
   .tile {
     width: 100%;
@@ -185,10 +207,13 @@
       </div>
     </div>
 
-    <div class="board" id="board" role="group" aria-label="颜色方块"></div>
+    <div class="board-wrap">
+      <div class="board" id="board" role="group" aria-label="颜色方块"></div>
+      <div class="banner" id="banner" aria-hidden="true" hidden>准备…</div>
+    </div>
 
     <div class="actions">
-      <button class="btn" id="actionButton" type="button">开始游戏</button>
+      <button class="btn" id="actionButton" type="button" data-action="start">开始游戏</button>
     </div>
     <p class="hint">按照亮起的顺序依次点击方块</p>
   </main>
@@ -215,6 +240,7 @@
   var roundEl = document.getElementById('roundValue');
   var scoreEl = document.getElementById('scoreValue');
   var actionButton = document.getElementById('actionButton');
+  var bannerEl = document.getElementById('banner');
 
   var tiles = {};
   var timers = [];
@@ -243,6 +269,12 @@
 
   function setLocked(locked) {
     board.classList.toggle('is-locked', locked);
+  }
+
+  /* "轮到你了" 提示以居中浮层展示，避免玩家盯着每一帧闪烁 */
+  function showBanner(text) {
+    bannerEl.textContent = text;
+    bannerEl.hidden = false;
   }
 
   function renderStats() {
@@ -301,6 +333,7 @@
     state.index = 0;
     state.phase = 'showing';
     setLocked(true);
+    bannerEl.hidden = true;
     clearTileStates();
     renderStats();
 
@@ -342,7 +375,8 @@
     state.phase = 'input';
     state.index = 0;
     setLocked(false);
-    setStatus('轮到你了 · 依次点击（0/' + state.sequence.length + '）');
+    showBanner('轮到你了');
+    setStatus('按顺序点击（0/' + state.sequence.length + '）');
   }
 
   function handleTileClick(key) {
@@ -364,15 +398,17 @@
     state.index += 1;
 
     if (state.index >= state.sequence.length) {
+      bannerEl.hidden = true;
       roundCleared();
     } else {
-      setStatus('轮到你了 · 依次点击（' + state.index + '/' + state.sequence.length + '）');
+      setStatus('按顺序点击（' + state.index + '/' + state.sequence.length + '）');
     }
   }
 
   function roundCleared() {
     state.phase = 'feedback';
     setLocked(true);
+    bannerEl.hidden = true;
     state.score += state.sequence.length;
     renderStats();
     setStatus('✓ 正确！第 ' + state.round + ' 轮通过');
@@ -388,6 +424,7 @@
     clearTimers();
     state.phase = 'feedback';
     setLocked(true);
+    bannerEl.hidden = true;
     tiles[key].classList.remove('is-lit');
     tiles[key].classList.add('is-wrong');
     renderStats();
@@ -402,6 +439,7 @@
     state.phase = 'over';
     clearTileStates();
     setLocked(true);
+    bannerEl.hidden = true;
     setStatus('游戏结束 · 答对 ' + (state.round - 1) + ' 轮 · 本轮得分 ' + state.score);
     actionButton.hidden = false;
     setButton('重新开始', 'restart');

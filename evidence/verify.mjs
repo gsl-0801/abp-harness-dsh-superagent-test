@@ -76,11 +76,20 @@ const startedShot = await shot('after-round1-showing-1280x800.png', DESKTOP);
 check('button hidden while sequence plays', await page.$eval('#actionButton', (e) => e.hidden));
 
 // wait until input phase (status mentions 轮到你了)
-await page.waitForFunction(() => document.getElementById('status').textContent.includes('轮到你了'), { timeout: 10000 });
+await page.waitForFunction(() => !document.getElementById('banner').hidden, { timeout: 10000 });
 const round1 = flashes.slice();
 check('first round flashes 3 tiles', round1.length === 3, JSON.stringify(round1));
 check('round 1 status shows length', (await page.$eval('#status', (e) => e.textContent)).includes('3'));
 check('board unlocked in input phase', !(await page.$eval('#board', (e) => e.classList.contains('is-locked'))));
+check('turn banner visible in input phase',
+  await page.$eval('#banner', (e) => !e.hidden && e.textContent.includes('轮到你了')),
+  await page.$eval('#banner', (e) => e.textContent + ' hidden=' + e.hidden));
+const bannerInBoard = await page.evaluate(() => {
+  const b = document.getElementById('banner').getBoundingClientRect();
+  const t = document.getElementById('board').getBoundingClientRect();
+  return b.left > t.left && b.right < t.right && b.top > t.top && b.bottom < t.bottom && b.width > 0;
+});
+check('turn banner is centred inside the board', bannerInBoard);
 const inputShot = await shot('after-round1-input-1280x800.png', DESKTOP);
 
 // wrong tile = a key that is neither the expected next one
@@ -89,6 +98,7 @@ const wrongKey1 = ['red', 'blue', 'green', 'yellow'].find((k) => k !== expected1
 await page.click(`.tile[data-color="${wrongKey1}"]`);
 await sleep(150);
 check('wrong click marks the tile', await page.$eval(`.tile[data-color="${wrongKey1}"]`, (e) => e.classList.contains('is-wrong')));
+check('turn banner hidden after a wrong click', await page.$eval('#banner', (e) => e.hidden));
 check('wrong click shows round score in status',
   (await page.$eval('#status', (e) => e.textContent)).includes('得分'),
   await page.$eval('#status', (e) => e.textContent));
@@ -109,7 +119,7 @@ check('restart resets round counter', (await page.$eval('#roundValue', (e) => e.
 check('restart resets score', (await page.$eval('#scoreValue', (e) => e.textContent)) === '0');
 
 async function playRound() {
-  await page.waitForFunction(() => document.getElementById('status').textContent.includes('轮到你了'), { timeout: 15000 });
+  await page.waitForFunction(() => !document.getElementById('banner').hidden, { timeout: 15000 });
   await sleep(120);
   const seq = flashes.slice();
   for (const key of seq) {
@@ -138,7 +148,7 @@ check('round counter shows 2', (await page.$eval('#roundValue', (e) => e.textCon
 
 // --- 4. clicks ignored while sequence is replaying ------------------------
 flashes.length = 0;
-await page.waitForFunction(() => document.getElementById('status').textContent.includes('轮到你了'), { timeout: 15000 });
+await page.waitForFunction(() => !document.getElementById('banner').hidden, { timeout: 15000 });
 await sleep(150);
 const r3 = flashes.slice();
 check('round 3 length 5', r3.length === 5, JSON.stringify(r3));
@@ -153,7 +163,7 @@ check('no page errors', pageErrors.length === 0, pageErrors.join(' | '));
 await page.waitForFunction(() => document.getElementById('actionButton').hidden === false, { timeout: 5000 });
 const mobileOver = await shot('after-game-over-390x844.png', MOBILE);
 await page.click('#actionButton');
-await page.waitForFunction(() => document.getElementById('status').textContent.includes('轮到你了'), { timeout: 15000 });
+await page.waitForFunction(() => !document.getElementById('banner').hidden, { timeout: 15000 });
 const mobileInput = await shot('after-round1-input-390x844.png', MOBILE);
 
 // mobile: tiles fit the viewport without horizontal scroll

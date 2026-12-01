@@ -2,7 +2,7 @@ This is by an automated agent, not a human.
 
 ## 这次做了什么
 
-新增一个「颜色记忆」小游戏，单个 `index.html`，纯原生 HTML/CSS/JavaScript，没有任何依赖或构建步骤，**双击用浏览器打开就能玩**。
+新增一个「色彩序列挑战」小游戏（原「颜色记忆」，按反馈改名），单个 `index.html`，纯原生 HTML/CSS/JavaScript，没有任何依赖或构建步骤，**双击用浏览器打开就能玩**。
 
 玩法按要求实现：
 
@@ -38,7 +38,7 @@ This is by an automated agent, not a human.
 
 ## 验证
 
-用本机 Chrome（Puppeteer 驱动，headless）实际打开 `index.html`（`file://`）逐项操作，`evidence/verify.mjs` 跑 **44/44 项检查通过**（连续两次运行均通过），`evidence/layout.mjs` 的 320/390/1280 三档布局与亮度检查也全部通过：
+用本机 Chrome（Puppeteer 驱动，headless）实际打开 `index.html`（`file://`）逐项操作，`evidence/verify.mjs` 跑 **45/45 项检查通过**（连续两次运行均通过），`evidence/layout.mjs` 的 320/390/1280 三档布局与亮度检查也全部通过：
 
 - 初始状态：4 个方块、「开始游戏」、棋盘锁定、最高分为 `--`、清除按钮置灰
 - 每轮亮起数量 3 → 4 → 5，新一轮保留原有序列；输入阶段无残留亮起的方块

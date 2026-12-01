@@ -1,4 +1,4 @@
-// Verification driver for index.html (颜色记忆小游戏). No test framework needed.
+// Verification driver for index.html (色彩序列挑战). No test framework needed.
 //
 // Usage:
 //   node verify.mjs <path-to-index.html> <out-dir> [--baseline]
@@ -118,7 +118,8 @@ if (baselineMode) {
 // --- 1. initial state -----------------------------------------------------
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'load' });
-check('title rendered', (await text('.title')) === '颜色记忆');
+check('title rendered', (await text('.title')) === '色彩序列挑战', await text('.title'));
+check('document title matches', (await page.title()) === '色彩序列挑战', await page.title());
 check('4 tiles rendered', (await page.$$('.tile')).length === 4);
 check('initial button label', (await text('#actionButton')) === '开始游戏');
 check('board locked before start', await page.$eval('#board', (e) => e.classList.contains('is-locked')));

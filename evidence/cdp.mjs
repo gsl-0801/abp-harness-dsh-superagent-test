@@ -133,6 +133,48 @@ const CLOCK_SOURCE = `(() => {
 
 const SNAPSHOT_SOURCE = fs.readFileSync(new URL('./snapshot.js', import.meta.url), 'utf8');
 
+/**
+ * Records every WebAudio oscillator the page starts, so the test can prove
+ * the completion reminder really plays a sound without relying on speakers.
+ */
+const AUDIO_SPY = `(() => {
+  window.__beeps = [];
+  const RealCtx = window.AudioContext;
+  if (!RealCtx) return;
+  const wrapped = function (...args) {
+    const ctx = new RealCtx(...args);
+    const state = { ctx };
+    const realOsc = ctx.createOscillator.bind(ctx);
+    ctx.createOscillator = function () {
+      const osc = realOsc();
+      state.freq = null;
+      try {
+        const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(osc), 'frequency');
+        if (desc && desc.set) {
+          Object.defineProperty(osc, 'frequency', {
+            configurable: true,
+            get: () => 0,
+            set: (v) => {
+              state.freq = Number(v);
+              desc.set.call(osc, v);
+            },
+          });
+        }
+      } catch (err) { /* keep the original frequency object */ }
+      const realStart = osc.start.bind(osc);
+      osc.start = function (...a) {
+        window.__beeps.push({ freq: state.freq, t: Date.now(), ctxState: ctx.state });
+        return realStart(...a);
+      };
+      return osc;
+    };
+    return ctx;
+  };
+  wrapped.prototype = RealCtx.prototype;
+  window.AudioContext = wrapped;
+  if (window.webkitAudioContext) window.webkitAudioContext = wrapped;
+})();`;
+
 const CANDIDATES = [
   process.env.CHROME_PATH,
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -307,6 +349,7 @@ async function connect(wsUrl) {
       if (r.exceptionDetails) throw new Error('clock install failed: ' + JSON.stringify(r.exceptionDetails));
       const helper = await evalIn('window.__docTitle = document.title; window.__pageErrors = []; '
         + 'window.addEventListener("error", (e) => window.__pageErrors.push(String(e.message))); '
+        + AUDIO_SPY + '; '
         + SNAPSHOT_SOURCE + '; typeof window.__timerSnapshot;');
       if (helper.exceptionDetails || helper.result.value !== 'function') {
         throw new Error('helper install failed: ' + JSON.stringify(helper.exceptionDetails || helper.result));

@@ -417,7 +417,7 @@
     state.running = false;
     state.remainingMs = 0;
     render();
-    messageOut();
+    alertUser();
 
     var finishedFocus = state.mode === 'focus';
     showToast(finishedFocus ? '专注结束，休息一下吧' : '休息结束，继续专注吧');
@@ -433,37 +433,42 @@
     }, FINISH_HOLD_MS);
   }
 
-  /* 用 WebAudio 生成两声短提示音，不依赖任何外部文件 */
-  function chime() {
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      var ctx = new Ctx();
-      var now = ctx.currentTime;
-      [0, 0.28].forEach(function (offset) {
-        var osc = ctx.createOscillator();
-        var gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = offset === 0 ? 880 : 1174.66;
-        gain.gain.setValueAtTime(0.0001, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.2, now + offset + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.26);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + offset);
-        osc.stop(now + offset + 0.3);
-      });
-      window.setTimeout(function () { ctx.close && ctx.close(); }, 1200);
-    } catch (err) {
-      /* 浏览器不支持或不允许播放声音时静默跳过 */
-    }
+  /* ---- 结束提醒：一声提示音 + 短震动 ----
+     部分浏览器要求音频必须由用户手势启动，计时结束（或后台标签页）时
+     新开 AudioContext 可能被拒绝，因此只有用户点过按钮或按过快捷键
+     （已在真实操作里预热过音频）才播放，避免控制台报错。 */
+  var audioReady = false;
+
+  function playBeep() {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    var ctx = new Ctx();
+    var now = ctx.currentTime;
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.55);
+    window.setTimeout(function () { ctx.close && ctx.close(); }, 900);
   }
 
-  function messageOut() {
-    chime();
+  function alertUser() {
+    if (audioReady) {
+      try {
+        playBeep();
+      } catch (err) {
+        /* 浏览器不支持或不允许播放声音时静默跳过 */
+      }
+    }
     try {
       if (window.navigator && typeof window.navigator.vibrate === 'function') {
-        window.navigator.vibrate([120, 80, 120]);
+        window.navigator.vibrate([150, 80, 150]);
       }
     } catch (err) {
       /* 忽略 */
@@ -488,6 +493,13 @@
   }
 
   focusBtn.addEventListener('click', function () { switchMode('focus'); });
+  /* 用户第一次真实操作后，音频即可在计时结束时播放（结束时刻不会有新的手势） */
+  function markAudioReady() {
+    audioReady = true;
+  }
+  document.addEventListener('pointerdown', markAudioReady, true);
+  document.addEventListener('keydown', markAudioReady, true);
+
   breakBtn.addEventListener('click', function () { switchMode('break'); });
   startPauseBtn.addEventListener('click', toggle);
   resetBtn.addEventListener('click', reset);

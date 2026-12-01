@@ -28,6 +28,9 @@ for (const vp of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, { w
       btnColor: getComputedStyle(document.getElementById('actionButton')).backgroundColor,
       tileCount: tiles.length, tileW: tiles[0].width, tileH: tiles[0].height, tileOp: tiles[0].op,
       colors: tiles.map((t) => t.bg),
+      bestRow: r('#bestRow').toJSON(), bestLabel: document.getElementById('bestValue').textContent,
+      clearDisabled: document.getElementById('clearBestButton').disabled,
+      statCount: document.querySelectorAll('.stat').length,
       fontFamily: getComputedStyle(document.body).fontFamily,
     };
   });
@@ -38,6 +41,11 @@ for (const vp of [{ width: 390, height: 844 }, { width: 1280, height: 800 }, { w
   ok(`${tag}: 4 distinct tile colors`, new Set(info.colors).size === 4, info.colors.join(','));
   ok(`${tag}: tiles dimmed before start`, Number(info.tileOp) < 0.6, `opacity=${info.tileOp}`);
   ok(`${tag}: button is dark on white card`, info.btnColor === 'rgb(31, 35, 41)', info.btnColor);
+  ok(`${tag}: three stat tiles (轮次/得分/最高分)`, info.statCount === 3, `count=${info.statCount}`);
+  ok(`${tag}: empty best shown as --`, info.bestLabel === '--', info.bestLabel);
+  ok(`${tag}: clear-best disabled while empty`, info.clearDisabled === true);
+  ok(`${tag}: best row fits inside card`, info.bestRow.left >= info.card.left && info.bestRow.right <= info.card.right, `${Math.round(info.bestRow.width)}px`);
+  ok(`${tag}: page height fits common viewports`, info.scrollH <= 844, `scrollH=${info.scrollH}`);
   await page.click('#actionButton');
   await page.waitForFunction(() => {
     const t = document.querySelector('.tile.is-lit');

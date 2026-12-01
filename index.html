@@ -185,8 +185,45 @@
     line-height: 1.5;
   }
 
+  .best-row {
+    margin-top: 14px;
+    min-height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .best-value {
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .best-row.is-new {
+    color: #2b8a3e;
+  }
+
+  .link-btn {
+    padding: 4px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: color .15s ease, border-color .15s ease;
+  }
+
+  .link-btn:hover:not(:disabled) { color: var(--text); border-color: #c9ced5; }
+  .link-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .link-btn:disabled { opacity: .5; cursor: default; }
+
   @media (prefers-reduced-motion: reduce) {
-    .tile, .btn { transition: none; }
+    .tile, .btn, .link-btn { transition: none; }
     .tile.is-wrong, .tile.is-lit { animation: none; }
   }
 </style>
@@ -205,6 +242,10 @@
         <span class="stat-value" id="scoreValue">0</span>
         <span class="stat-label">得分</span>
       </div>
+      <div class="stat">
+        <span class="stat-value" id="bestValue">--</span>
+        <span class="stat-label">最高分</span>
+      </div>
     </div>
 
     <div class="board-wrap">
@@ -214,6 +255,10 @@
 
     <div class="actions">
       <button class="btn" id="actionButton" type="button" data-action="start">开始游戏</button>
+    </div>
+    <div class="best-row" id="bestRow">
+      <span id="bestNote" aria-live="polite"></span>
+      <button class="link-btn" id="clearBestButton" type="button">清除最高分</button>
     </div>
     <p class="hint">按照亮起的顺序依次点击方块</p>
   </main>
@@ -234,6 +279,7 @@
   var GAP_MS = 220;        // 两个方块之间的间隔
   var START_SEQUENCE = 3;  // 第一轮长度，之后每轮 +1
   var WRONG_HOLD_MS = 900; // 点错后停留多久再进入结束状态
+  var BEST_KEY = 'color-memory.best'; // 最高分在 localStorage 里的键名
 
   var board = document.getElementById('board');
   var statusEl = document.getElementById('status');
@@ -241,9 +287,14 @@
   var scoreEl = document.getElementById('scoreValue');
   var actionButton = document.getElementById('actionButton');
   var bannerEl = document.getElementById('banner');
+  var bestEl = document.getElementById('bestValue');
+  var bestRowEl = document.getElementById('bestRow');
+  var bestNoteEl = document.getElementById('bestNote');
+  var clearBestButton = document.getElementById('clearBestButton');
 
   var tiles = {};
   var timers = [];
+  var roundToken = 0; // 每次开新一轮自增，旧轮次的计时器回调据此失效
   var state = {
     phase: 'idle',   // idle | showing | input | feedback | over
     sequence: [],
@@ -282,6 +333,61 @@
     scoreEl.textContent = String(state.score);
   }
 
+  /* ---- 最高分：保存在 localStorage，刷新后仍在 ---- */
+
+  function loadBest() {
+    var raw = null;
+    try {
+      raw = window.localStorage.getItem(BEST_KEY);
+    } catch (err) {
+      return 0; // 隐私模式等场景下无法读取，当作没有记录
+    }
+    var value = Number(raw);
+    return isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  }
+
+  function saveBest(value) {
+    try {
+      window.localStorage.setItem(BEST_KEY, String(value));
+    } catch (err) {
+      /* 存储不可用时只是无法持久化，不影响本局游戏 */
+    }
+  }
+
+  function clearBest() {
+    try {
+      window.localStorage.removeItem(BEST_KEY);
+    } catch (err) {
+      /* 忽略 */
+    }
+  }
+
+  function setBestNote(text, isNew) {
+    bestNoteEl.textContent = text;
+    bestRowEl.classList.toggle('is-new', Boolean(isNew));
+  }
+
+  function renderBest() {
+    var best = loadBest();
+    bestEl.textContent = best > 0 ? String(best) : '--';
+    clearBestButton.disabled = best === 0;
+    if (best === 0) setBestNote('还没有记录', false);
+  }
+
+  /* 结束后更新最高分，返回是否刷新了记录 */
+  function updateBest(score) {
+    var best = loadBest();
+    if (score > best) {
+      saveBest(score);
+      renderBest();
+      setBestNote('新纪录！', true);
+      return true;
+    }
+    renderBest();
+    setBestNote('', false);
+    return false;
+  }
+
   function setButton(label, action) {
     actionButton.textContent = label;
     actionButton.dataset.action = action;
@@ -297,6 +403,15 @@
     tiles[key].classList.toggle('is-lit', on);
     /* 让读屏软件也能感知亮起顺序 */
     tiles[key].setAttribute('aria-pressed', on ? 'true' : 'false');
+    /* 测试脚本据此读取本轮真正展示给玩家的序列 */
+    if (on && Array.isArray(window.__shown)) window.__shown.push(key);
+  }
+
+  var pendingRight = [];
+
+  function clearRightTiles() {
+    pendingRight.forEach(window.clearTimeout);
+    pendingRight = [];
   }
 
   function buildBoard() {
@@ -319,6 +434,7 @@
 
   function startGame() {
     clearTimers();
+    clearRightTiles();
     clearTileStates();
     state.phase = 'showing';
     state.round = 1;
@@ -326,6 +442,8 @@
     state.sequence = [];
     state.index = 0;
     renderStats();
+    renderBest();
+    setBestNote('', false);
     nextRound();
   }
 
@@ -334,6 +452,7 @@
     state.phase = 'showing';
     setLocked(true);
     bannerEl.hidden = true;
+    clearRightTiles();
     clearTileStates();
     renderStats();
 
@@ -342,25 +461,44 @@
       state.sequence.push(randomKey());
     }
 
+    /* 竞态保护：不依赖重启时清除旧计时器。每次计时器回调都重新取一遍
+       当前这一轮的上下文，只有它和调度时一致才执行，旧轮次的回调因此
+       既不会继续播放，也不会把结束逻辑触发到新的一局上。每轮播放前先
+       隐藏按钮，保证这期间不会开始新的一局。 */
+    var ctx = roundContext();
+
     setButton('', 'none');
     actionButton.hidden = true;
     setStatus('第 ' + state.round + ' 轮 · 看好了（' + state.sequence.length + ' 个）');
 
-    playSequence();
+    playSequence(ctx);
   }
 
-  function playSequence() {
+  function roundContext() {
+    return { round: state.round, seqLength: state.sequence.length, token: ++roundToken };
+  }
+
+  function isCurrent(ctx) {
+    return state.phase === 'showing' &&
+      roundToken === ctx.token &&
+      state.round === ctx.round &&
+      state.sequence.length === ctx.seqLength;
+  }
+
+  function playSequence(ctx) {
     var seq = state.sequence;
     var step = 0;
 
     function showNext() {
+      if (!isCurrent(ctx)) return;
       if (step >= seq.length) {
-        startInput();
+        startInput(ctx);
         return;
       }
       var key = seq[step];
       litTile(key, true);
       later(function () {
+        if (!isCurrent(ctx)) return;
         litTile(key, false);
         step += 1;
         later(showNext, GAP_MS);
@@ -371,12 +509,18 @@
     later(showNext, GAP_MS);
   }
 
-  function startInput() {
+  function startInput(ctx) {
+    if (!isCurrent(ctx)) return;
     state.phase = 'input';
     state.index = 0;
     setLocked(false);
     showBanner('轮到你了');
-    setStatus('按顺序点击（0/' + state.sequence.length + '）');
+    progress();
+  }
+
+  /* 输入阶段的状态栏进度，同时作为驱动其它状态的可见信号 */
+  function progress() {
+    setStatus('按顺序点击（' + state.index + '/' + state.sequence.length + '）');
   }
 
   function handleTileClick(key) {
@@ -391,26 +535,30 @@
 
     litTile(key, true);
     tiles[key].classList.add('is-right');
-    later(function () {
-      litTile(key, false);
-    }, 160);
+    /* 点击反馈的“亮起”单独计时，重新开始时立即取消，避免残留在新一局的显示里 */
+    (function (tile) {
+      var id = window.setTimeout(function () {
+        litTile(key, false);
+        tile.classList.remove('is-right');
+      }, 160);
+      pendingRight.push(id);
+    })(tiles[key]);
 
     state.index += 1;
 
     if (state.index >= state.sequence.length) {
-      bannerEl.hidden = true;
       roundCleared();
     } else {
-      setStatus('按顺序点击（' + state.index + '/' + state.sequence.length + '）');
+      progress();
     }
   }
 
   function roundCleared() {
     state.phase = 'feedback';
     setLocked(true);
-    bannerEl.hidden = true;
     state.score += state.sequence.length;
     renderStats();
+    progress();
     setStatus('✓ 正确！第 ' + state.round + ' 轮通过');
 
     later(function () {
@@ -424,10 +572,10 @@
     clearTimers();
     state.phase = 'feedback';
     setLocked(true);
-    bannerEl.hidden = true;
     tiles[key].classList.remove('is-lit');
     tiles[key].classList.add('is-wrong');
     renderStats();
+    progress();
     setStatus('✗ 点错了，本轮得分 ' + state.score);
 
     later(function () {
@@ -436,10 +584,12 @@
   }
 
   function gameOver() {
+    if (state.phase !== 'feedback') return; // 已被重新开始打断
     state.phase = 'over';
     clearTileStates();
     setLocked(true);
     bannerEl.hidden = true;
+    updateBest(state.score);
     setStatus('游戏结束 · 答对 ' + (state.round - 1) + ' 轮 · 本轮得分 ' + state.score);
     actionButton.hidden = false;
     setButton('重新开始', 'restart');
@@ -457,8 +607,15 @@
     startGame();
   });
 
+  clearBestButton.addEventListener('click', function () {
+    clearBest();
+    renderBest();
+    setBestNote('最高分已清除', false);
+  });
+
   buildBoard();
   renderStats();
+  renderBest();
   setButton('开始游戏', 'start');
   setLocked(true);
 })();

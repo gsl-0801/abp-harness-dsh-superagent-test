@@ -231,7 +231,7 @@
 <body>
   <main class="card">
     <h1 class="title">色彩序列挑战</h1>
-    <p class="status" id="status" aria-live="polite">点击「开始游戏」</p>
+    <p class="status" id="status" aria-live="polite">点击「开始挑战」</p>
 
     <div class="stats">
       <div class="stat">
@@ -254,7 +254,7 @@
     </div>
 
     <div class="actions">
-      <button class="btn" id="actionButton" type="button" data-action="start">开始游戏</button>
+      <button class="btn" id="actionButton" type="button" data-action="start">开始挑战</button>
     </div>
     <div class="best-row" id="bestRow">
       <span id="bestNote" aria-live="polite"></span>
@@ -616,7 +616,7 @@
   buildBoard();
   renderStats();
   renderBest();
-  setButton('开始游戏', 'start');
+  setButton('开始挑战', 'start');
   setLocked(true);
 })();
 </script>

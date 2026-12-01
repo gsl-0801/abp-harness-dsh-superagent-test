@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>颜色记忆</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --text: #1f2329;
+    --muted: #8a9099;
+    --border: #e3e6ea;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    min-height: 100%;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+
+  .card {
+    width: 100%;
+    max-width: 400px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+  }
+
+  .title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    text-align: center;
+    letter-spacing: .02em;
+  }
+
+  .status {
+    margin: 8px 0 18px;
+    min-height: 20px;
+    font-size: 14px;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .stats {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .stat {
+    flex: 1;
+    background: var(--bg);
+    border-radius: 10px;
+    padding: 8px 6px;
+    text-align: center;
+  }
+
+  .stat-value {
+    display: block;
+    font-size: 20px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat-label {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .board {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    aspect-ratio: 1 / 1;
+  }
+
+  .tile {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: var(--color);
+    cursor: pointer;
+    opacity: .45;
+    transition: opacity .15s ease, transform .15s ease, filter .15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .tile:hover:not(:disabled) { opacity: .6; }
+  .tile:active:not(:disabled) { transform: scale(.97); }
+  .tile:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .tile:disabled { cursor: default; }
+
+  .tile.is-lit {
+    opacity: 1;
+    transform: scale(1.03);
+    box-shadow: 0 0 0 3px var(--surface), 0 6px 16px rgba(0, 0, 0, .14);
+  }
+
+  .tile.is-wrong {
+    opacity: 1;
+    animation: shake .3s ease;
+  }
+
+  .tile.is-right {
+    opacity: 1;
+  }
+
+  .board.is-locked { pointer-events: none; }
+
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+
+  .actions {
+    margin-top: 20px;
+    display: flex;
+    justify-content: center;
+  }
+
+  .btn {
+    min-width: 140px;
+    padding: 10px 20px;
+    font-size: 15px;
+    font-family: inherit;
+    color: #fff;
+    background: var(--text);
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: opacity .15s ease;
+  }
+
+  .btn:hover { opacity: .86; }
+  .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .btn[hidden] { display: none; }
+
+  .hint {
+    margin: 14px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.5;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tile, .btn { transition: none; }
+    .tile.is-wrong, .tile.is-lit { animation: none; }
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1 class="title">颜色记忆</h1>
+    <p class="status" id="status" aria-live="polite">点击「开始游戏」</p>
+
+    <div class="stats">
+      <div class="stat">
+        <span class="stat-value" id="roundValue">1</span>
+        <span class="stat-label">轮次</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value" id="scoreValue">0</span>
+        <span class="stat-label">得分</span>
+      </div>
+    </div>
+
+    <div class="board" id="board" role="group" aria-label="颜色方块"></div>
+
+    <div class="actions">
+      <button class="btn" id="actionButton" type="button">开始游戏</button>
+    </div>
+    <p class="hint">按照亮起的顺序依次点击方块</p>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+
+  var COLORS = {
+    red:    { label: '红色', value: '#e5484d' },
+    blue:   { label: '蓝色', value: '#3b82f6' },
+    green:  { label: '绿色', value: '#2fb344' },
+    yellow: { label: '黄色', value: '#f2b705' }
+  };
+  var KEYS = ['red', 'blue', 'green', 'yellow'];
+
+  var LIT_MS = 600;        // 方块亮起时长
+  var GAP_MS = 220;        // 两个方块之间的间隔
+  var START_SEQUENCE = 3;  // 第一轮长度，之后每轮 +1
+  var WRONG_HOLD_MS = 900; // 点错后停留多久再进入结束状态
+
+  var board = document.getElementById('board');
+  var statusEl = document.getElementById('status');
+  var roundEl = document.getElementById('roundValue');
+  var scoreEl = document.getElementById('scoreValue');
+  var actionButton = document.getElementById('actionButton');
+
+  var tiles = {};
+  var timers = [];
+  var state = {
+    phase: 'idle',   // idle | showing | input | feedback | over
+    sequence: [],
+    index: 0,
+    round: 1,
+    score: 0
+  };
+
+  function later(fn, ms) {
+    var id = window.setTimeout(fn, ms);
+    timers.push(id);
+    return id;
+  }
+
+  function clearTimers() {
+    timers.forEach(window.clearTimeout);
+    timers = [];
+  }
+
+  function setStatus(text) {
+    statusEl.textContent = text;
+  }
+
+  function setLocked(locked) {
+    board.classList.toggle('is-locked', locked);
+  }
+
+  function renderStats() {
+    roundEl.textContent = String(state.round);
+    scoreEl.textContent = String(state.score);
+  }
+
+  function setButton(label, action) {
+    actionButton.textContent = label;
+    actionButton.dataset.action = action;
+  }
+
+  function clearTileStates() {
+    KEYS.forEach(function (key) {
+      tiles[key].classList.remove('is-lit', 'is-wrong', 'is-right');
+    });
+  }
+
+  function litTile(key, on) {
+    tiles[key].classList.toggle('is-lit', on);
+    /* 让读屏软件也能感知亮起顺序 */
+    tiles[key].setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function buildBoard() {
+    KEYS.forEach(function (key) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tile';
+      button.style.setProperty('--color', COLORS[key].value);
+      button.dataset.color = key;
+      button.setAttribute('aria-label', COLORS[key].label);
+      button.setAttribute('aria-pressed', 'false');
+      tiles[key] = button;
+      board.appendChild(button);
+    });
+  }
+
+  function randomKey() {
+    return KEYS[Math.floor(Math.random() * KEYS.length)];
+  }
+
+  function startGame() {
+    clearTimers();
+    clearTileStates();
+    state.phase = 'showing';
+    state.round = 1;
+    state.score = 0;
+    state.sequence = [];
+    state.index = 0;
+    renderStats();
+    nextRound();
+  }
+
+  function nextRound() {
+    state.index = 0;
+    state.phase = 'showing';
+    setLocked(true);
+    clearTileStates();
+    renderStats();
+
+    var length = START_SEQUENCE + state.round - 1;
+    while (state.sequence.length < length) {
+      state.sequence.push(randomKey());
+    }
+
+    setButton('', 'none');
+    actionButton.hidden = true;
+    setStatus('第 ' + state.round + ' 轮 · 看好了（' + state.sequence.length + ' 个）');
+
+    playSequence();
+  }
+
+  function playSequence() {
+    var seq = state.sequence;
+    var step = 0;
+
+    function showNext() {
+      if (step >= seq.length) {
+        startInput();
+        return;
+      }
+      var key = seq[step];
+      litTile(key, true);
+      later(function () {
+        litTile(key, false);
+        step += 1;
+        later(showNext, GAP_MS);
+      }, LIT_MS);
+    }
+
+    /* 开始前先停顿一下，避免上一轮的点击状态干扰观察 */
+    later(showNext, GAP_MS);
+  }
+
+  function startInput() {
+    state.phase = 'input';
+    state.index = 0;
+    setLocked(false);
+    setStatus('轮到你了 · 依次点击（0/' + state.sequence.length + '）');
+  }
+
+  function handleTileClick(key) {
+    if (state.phase !== 'input') return;
+
+    var expected = state.sequence[state.index];
+
+    if (key !== expected) {
+      wrongAnswer(key);
+      return;
+    }
+
+    litTile(key, true);
+    tiles[key].classList.add('is-right');
+    later(function () {
+      litTile(key, false);
+    }, 160);
+
+    state.index += 1;
+
+    if (state.index >= state.sequence.length) {
+      roundCleared();
+    } else {
+      setStatus('轮到你了 · 依次点击（' + state.index + '/' + state.sequence.length + '）');
+    }
+  }
+
+  function roundCleared() {
+    state.phase = 'feedback';
+    setLocked(true);
+    state.score += state.sequence.length;
+    renderStats();
+    setStatus('✓ 正确！第 ' + state.round + ' 轮通过');
+
+    later(function () {
+      if (state.phase !== 'feedback') return;
+      state.round += 1;
+      nextRound();
+    }, 700);
+  }
+
+  function wrongAnswer(key) {
+    clearTimers();
+    state.phase = 'feedback';
+    setLocked(true);
+    tiles[key].classList.remove('is-lit');
+    tiles[key].classList.add('is-wrong');
+    renderStats();
+    setStatus('✗ 点错了，本轮得分 ' + state.score);
+
+    later(function () {
+      gameOver();
+    }, WRONG_HOLD_MS);
+  }
+
+  function gameOver() {
+    state.phase = 'over';
+    clearTileStates();
+    setLocked(true);
+    setStatus('游戏结束 · 答对 ' + (state.round - 1) + ' 轮 · 本轮得分 ' + state.score);
+    actionButton.hidden = false;
+    setButton('重新开始', 'restart');
+  }
+
+  board.addEventListener('click', function (event) {
+    var tile = event.target.closest('.tile');
+    if (!tile) return;
+    handleTileClick(tile.dataset.color);
+  });
+
+  actionButton.addEventListener('click', function () {
+    var action = actionButton.dataset.action;
+    if (action === 'none') return;
+    startGame();
+  });
+
+  buildBoard();
+  renderStats();
+  setButton('开始游戏', 'start');
+  setLocked(true);
+})();
+</script>
+</body>
+</html>

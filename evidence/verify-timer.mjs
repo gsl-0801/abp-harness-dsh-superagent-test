@@ -185,6 +185,11 @@ const main = async () => {
     check('finish stops the timer', v.startLabel === START, v.startLabel);
     check('finish status shows the finished mode', v.status === '专注结束', v.status);
     check('finish toast tells the user to rest', v.toast === REST_HINT && v.toastVisible, JSON.stringify(v.toast));
+    let beeps = await page.evaluate('window.__beeps');
+    check('finishing a session plays one beep', beeps.length === 1, JSON.stringify(beeps));
+    check('the beep is started while the audio context is usable',
+      beeps.length === 1 && (beeps[0].ctxState === 'running' || beeps[0].ctxState === 'suspended'),
+      beeps.length ? String(beeps[0].ctxState) : 'no beep');
     const finishedDesktop = await page.shot(DESKTOP, path.join(outDir, 'focus-finished-1280x800.png'), 120);
     await advance(page, 1200);
     v = await view(page);
@@ -202,6 +207,9 @@ const main = async () => {
     v = await view(page);
     check('finishing break shows 00:00 first', v.time === '00:00' && v.modeLabel === BREAK, `${v.time}/${v.modeLabel}`);
     check('break finish toast', v.toast === WORK_HINT, JSON.stringify(v.toast));
+    beeps = await page.evaluate('window.__beeps');
+    check('finishing a break also plays exactly one more beep', beeps.length === 2, JSON.stringify(beeps.map((b) => b.freq)));
+    check('reset never plays a sound', await page.evaluate('window.__beeps.length') === 2);
     await advance(page, 1200);
     v = await view(page);
     check('finishing break switches back to focus', v.modeLabel === FOCUS && v.focusSelected === 'true',

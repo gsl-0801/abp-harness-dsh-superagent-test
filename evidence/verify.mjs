@@ -121,7 +121,7 @@ await page.reload({ waitUntil: 'load' });
 check('title rendered', (await text('.title')) === '色彩序列挑战', await text('.title'));
 check('document title matches', (await page.title()) === '色彩序列挑战', await page.title());
 check('4 tiles rendered', (await page.$$('.tile')).length === 4);
-check('initial button label', (await text('#actionButton')) === '开始游戏');
+check('initial button label', (await text('#actionButton')) === '开始挑战', await text('#actionButton'));
 check('board locked before start', await page.$eval('#board', (e) => e.classList.contains('is-locked')));
 check('no best score in a fresh profile', (await bestValue()) === '--');
 check('clear-best disabled with no record', await page.$eval('#clearBestButton', (e) => e.disabled));

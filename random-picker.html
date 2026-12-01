@@ -48,12 +48,73 @@
     gap: 14px;
   }
 
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
   .title {
     margin: 0;
     font-size: 20px;
     font-weight: 600;
-    text-align: center;
     letter-spacing: .02em;
+  }
+
+  /* ---- 不重复抽取开关 ---- */
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* 视觉上是开关，实际由原生 checkbox 承载，键盘与读屏都能操作。 */
+  .switch input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .switch-track {
+    position: relative;
+    flex: 0 0 auto;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: #d3d8e0;
+    transition: background-color .15s ease;
+  }
+
+  .switch-knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .2);
+    transition: transform .15s ease;
+  }
+
+  .switch input:checked ~ .switch-track { background: var(--primary); }
+  .switch input:checked ~ .switch-track .switch-knob { transform: translateX(16px); }
+  .switch input:checked ~ .switch-text { color: var(--text); }
+  .switch input:focus-visible ~ .switch-track {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
   }
 
   /* ---- 候选名字 ---- */
@@ -78,6 +139,15 @@
     transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
   }
 
+  /* 「不重复抽取」中已经抽过的人：变淡并划掉。放在抽中/滚动样式之前，
+     所以本轮刚抽中的那个人仍然按抽中样式显示。 */
+  .name[data-drawn="1"] {
+    color: #b4bac4;
+    background: #f7f8fa;
+    text-decoration: line-through;
+    text-decoration-color: #b4bac4;
+  }
+
   .name[data-state="current"] {
     background: #e8efff;
     color: var(--primary);
@@ -89,6 +159,7 @@
     color: #fff;
     font-weight: 600;
     box-shadow: 0 4px 14px rgba(47, 111, 237, .3);
+    text-decoration: none;
   }
 
   /* ---- 结果显示区：占满中间空间，名字居中显示 ---- */
@@ -188,7 +259,14 @@
 </head>
 <body>
 <main class="card">
-  <h1 class="title">随机抽签</h1>
+  <div class="head">
+    <h1 class="title">随机抽签</h1>
+    <label class="switch">
+      <input type="checkbox" id="noRepeat">
+      <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+      <span class="switch-text">不重复抽取</span>
+    </label>
+  </div>
 
   <ul class="names" id="names" aria-label="候选名单"></ul>
 
@@ -217,7 +295,8 @@
   var stageLabelEl = document.getElementById('stageLabel');
   var buttonEl = document.getElementById('draw');
   var hintEl = document.getElementById('hint');
-  var IDLE_HINT = hintEl.textContent;
+  var noRepeatEl = document.getElementById('noRepeat');
+  var IDLE_HINT = '点击按钮，随机选出一位';
 
   var items = CANDIDATES.map(function (name, index) {
     var li = document.createElement('li');
@@ -232,6 +311,7 @@
   var timers = [];
   var lastIndex = -1;     // 滚动时当前显示的位置
   var pendingWinner = -1; // 本轮已确定、尚未揭晓的结果
+  var drawn = [];         // 「不重复抽取」开启后已经抽出的位置
 
   function randomIndex(count) {
     var buf = new Uint32Array(1);
@@ -269,9 +349,21 @@
     lastIndex = mark(items, index, 'current');
   }
 
+  /** 按「不重复」记录刷新名字样式：已抽过的变淡，最近抽中的高亮。 */
   function resetNames() {
-    items.forEach(function (li) { delete li.dataset.state; });
+    items.forEach(function (li, i) {
+      delete li.dataset.state;
+      li.dataset.drawn = drawn.indexOf(i) >= 0 ? '1' : '0';
+    });
     lastIndex = -1;
+  }
+
+  function remaining() {
+    var left = [];
+    for (var i = 0; i < CANDIDATES.length; i++) {
+      if (drawn.indexOf(i) < 0) left.push(i);
+    }
+    return left;
   }
 
   function setRolling(on) {
@@ -282,12 +374,31 @@
     stageLabelEl.textContent = on ? '正在抽取…' : '抽签结果';
   }
 
+  function setHint(text) {
+    hintEl.textContent = text;
+  }
+
+  /** 按「不重复」模式的进度更新底部提示。 */
+  function updateHint(text) {
+    if (drawn.length === 0) setHint(text || IDLE_HINT);
+    else if (drawn.length >= CANDIDATES.length) setHint(text + ' · 全部抽完，取消开关会清空记录');
+    else setHint(text + ' · 已抽 ' + drawn.length + '/' + CANDIDATES.length + ' 人');
+  }
+
   function draw() {
     if (rolling) return;
     clearTimers();
 
+    var pool = noRepeatEl.checked ? remaining() : [];
+    if (noRepeatEl.checked && pool.length === 0) {
+      updateHint('所有人都已经抽过了');
+      return;
+    }
+
     // 结果在开始时就已经确定，滚动只是展示效果。
-    var winner = randomIndex(CANDIDATES.length);
+    var winner = noRepeatEl.checked
+      ? pool[randomIndex(pool.length)]
+      : randomIndex(CANDIDATES.length);
     pendingWinner = winner;
     resetNames();
     setRolling(true);
@@ -312,18 +423,31 @@
 
   function finish(winner) {
     clearTimers();
+    if (noRepeatEl.checked && drawn.indexOf(winner) < 0) drawn.push(winner);
     resetNames();
     mark(items, winner, 'winner');
     resultEl.textContent = CANDIDATES[winner];
     pendingWinner = -1;
     setRolling(false);
-    hintEl.textContent = '本次抽中：' + CANDIDATES[winner];
+    updateHint('本次抽中：' + CANDIDATES[winner]);
   }
+
+  // 关闭「不重复抽取」时清空抽取记录，并恢复普通抽签的提示。
+  noRepeatEl.addEventListener('change', function () {
+    if (!noRepeatEl.checked) drawn = [];
+    if (!rolling) resetNames();
+    var drawnText = resultEl.dataset.phase === 'done' ? '本次抽中：' + resultEl.textContent : '';
+    if (drawn.length === 0) setHint(drawnText || IDLE_HINT);
+    else updateHint(drawnText);
+  });
 
   buttonEl.addEventListener('click', draw);
   // 键盘回车或空格同样可以开始抽签。
+  // 焦点在开关上时，回车和空格留给开关自己处理。
   document.addEventListener('keydown', function (event) {
-    if ((event.key === 'Enter' || event.key === ' ') && !rolling) {
+    if (rolling) return;
+    if (event.target === noRepeatEl) return;
+    if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       draw();
     }
